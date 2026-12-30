@@ -1,28 +1,28 @@
-"""Local settings and paths. Everything personal lives in data/ (git-ignored)."""
+"""Local settings and paths. Everything personal lives in data-touchline/ (git-ignored)."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-VERSION = "1.0.3f"        # see docs/updates.md
+VERSION = "1.0.3f+tl.001"        # see docs/updates.md
 ROOT = Path(__file__).parent
-DATA = ROOT / "data"
+DATA = ROOT / "data-touchline"
 DB_PATH = DATA / "fm_analyst.db"
 SNAPSHOT_DIR = DATA / "snapshots"
 CONFIG_PATH = DATA / "config.json"
 
 DEFAULTS = {
     "club_id": None,            # the club you manage: chosen on first run (Overview), or in Settings › Capture
-    "hotkey": "ctrl+alt+s",     # global capture hotkey
-    "auto_capture": True,       # capture by itself after each match and weekly
+    "hotkey": "ctrl+alt+t",     # global capture hotkey
+    "auto_capture": False,       # opt in to automatic match and weekly captures
     "appearance": {"mode": "dark", "colour": "club"},   # mode: dark / light / system; colour: "club" or "#rrggbb"
-    "llm": {"base_url": "https://api.openai.com/v1", "api_key": "", "model": "gpt-4o-mini", "temperature": 0.4},
+    "llm": {"base_url": "http://127.0.0.1:11434/v1", "api_key": "", "model": "qwen3:4b-instruct", "temperature": 0.3, "provider": "api"},
     # phone companion: a second, locked-down listener for a reverse proxy (see web/remote.py)
-    "remote": {"enabled": False, "host": "0.0.0.0", "port": 8776, "public_url": "", "proxy_ip": "",
+    "remote": {"enabled": False, "host": "0.0.0.0", "port": 8786, "public_url": "", "proxy_ip": "",
                "google_client_id": "", "google_client_secret": "", "allowed_emails": [],
                "password_user": "", "password_hash": ""},
     # remote play: control FM27 from a paired phone (its own process, see remote/); started with the analyst when on
-    "remote_play": {"enabled": False, "lan": True, "port": 8777},
+    "remote_play": {"enabled": False, "lan": True, "port": 8787},
 }
 SECRETS = [("llm", "api_key"), ("remote", "google_client_secret")]   # DPAPI-encrypted on disk as <name>_enc
 
