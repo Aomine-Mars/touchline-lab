@@ -1,7 +1,7 @@
 @echo off
-rem Double-click to start the FM27 Analyst dashboard + Ctrl+Alt+S capture hotkey.
+rem Double-click to start the Touchline Lab dashboard + Ctrl+Alt+T capture hotkey.
 rem Keep this window open while you play; close it to stop.
 cd /d "%~dp0"
-title FM27 Analyst
+title Touchline Lab
 ".venv\Scripts\python.exe" run.py
 pause
