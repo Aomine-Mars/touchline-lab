@@ -1,4 +1,4 @@
-"""Start the dashboard (http://127.0.0.1:8775) with the in-game capture hotkey.
+"""Start the dashboard (http://127.0.0.1:8785) with the in-game capture hotkey.
 
     .venv\\Scripts\\python.exe run.py            dashboard + hotkey, opens the browser
     .venv\\Scripts\\python.exe run.py --no-hotkey --no-browser
@@ -14,7 +14,7 @@ import uvicorn
 import app_config
 from web.app import CAPTURE, app
 
-HOST, PORT = "127.0.0.1", 8775
+HOST, PORT = "127.0.0.1", 8785
 
 
 def start_hotkey(combo: str) -> None:
@@ -46,7 +46,7 @@ def main() -> None:
     args = ap.parse_args()
     if not args.no_hotkey:
         start_hotkey(app_config.load_config()["hotkey"])
-    url = f"http://{HOST}:{args.port}"
+    url = f"http://{HOST}:{args.port}/touchline"
     print(f"dashboard: {url}")
     if not args.no_browser:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
