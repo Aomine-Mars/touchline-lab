@@ -1,12 +1,12 @@
 @echo off
-rem FM27 Analyst setup: checks for Python, installs what the app needs into .venv, and adds shortcuts.
+rem Touchline Lab setup: checks for Python, installs what the app needs into .venv, and adds shortcuts.
 rem   install.bat --no-shortcuts   installs without adding shortcuts (and doesn't offer to start)
 rem Safe to run again (e.g. after updating to a new version): your data in the data\ folder is kept.
 setlocal
 cd /d "%~dp0"
-title FM27 Analyst setup
+title Touchline Lab setup
 echo.
-echo  FM27 Analyst setup
+echo  Touchline Lab setup
 echo  ------------------
 echo.
 
@@ -38,14 +38,14 @@ if /i "%~1"=="--no-shortcuts" (
   echo  Done. Start the app with .venv\Scripts\pythonw.exe launch.py
   exit /b 0
 )
-echo  Adding "FM27 Analyst" shortcuts to the Desktop and Start menu...
+echo  Adding "Touchline Lab" shortcuts to the Desktop and Start menu...
 powershell -NoProfile -ExecutionPolicy Bypass -File "tools\make_shortcut.ps1" >nul || goto :fail
 
 echo.
-echo  Done. Open FM27 Analyst from the Desktop or Start menu.
+echo  Done. Open Touchline Lab from the Desktop or Start menu.
 echo  On first start, load your save in FM27 and choose your club on the Overview page.
 echo.
-choice /c YN /m " Start FM27 Analyst now"
+choice /c YN /m " Start Touchline Lab now"
 if errorlevel 2 exit /b 0
 start "" ".venv\Scripts\pythonw.exe" "%~dp0launch.py"
 exit /b 0
