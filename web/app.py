@@ -913,23 +913,34 @@ async def chat(req: ChatRequest):
     {"conversation": id} first, then {"delta"} text, {"tool": label} while looking something up,
     {"usage": {input, output, cost?, plan?}}, then {"done": true} or {"error": ...}. The conversation is saved."""
     import json
+    import httpx
     from fastapi.responses import StreamingResponse
     from llm import chats, tools as coach_tools
-    from llm.client import LLMError, system_prompt
+    from llm.client import LLMError, system_prompt, is_local_endpoint, stream_events
     from llm.context import build_context
+    from llm.rotation import build_rotation_context, ROTATION_PROMPT
+
+    compact = req.page == "touchline-rotation"
+    llm = app_config.load_config()["llm"]
+    if compact and (llm.get("provider") == "chatgpt" or not is_local_endpoint(llm.get("base_url", ""))):
+        raise HTTPException(400, "Rotation brief requires a local AI provider (Ollama).")
 
     con = db()
     try:
-        context = build_context(con, club(), req.page)
+        context = build_rotation_context(con, club()) if compact else build_context(con, club(), req.page)
     finally:
         con.close()
     all_turns = [m for m in req.messages if m.role in ("user", "assistant") and m.content.strip()]
-    turns = all_turns[-MAX_TURNS:]
+    turns = all_turns[-1:] if compact else all_turns[-MAX_TURNS:]
     if not turns or turns[-1].role != "user":
         raise HTTPException(400, "last message must be from the user")
-    messages = [{"role": "system", "content": system_prompt()},
+    if compact and len(turns[-1].content) > 500:
+        raise HTTPException(400, "Rotation questions must be 500 characters or fewer.")
+    if compact and not json.loads(context)["senior_players"]:
+        raise HTTPException(400, "Capture the senior squad before requesting a rotation brief.")
+    messages = [{"role": "system", "content": ROTATION_PROMPT if compact else system_prompt()},
                 {"role": "system", "content": "DATA (read from the user's game by the app):\n\n" + context
-                 + "\n\nIf you need more detail than this, use the look-up tools (get_player, get_match, list_matches)."}]
+                 + ("" if compact else "\n\nIf you need more detail than this, use the look-up tools (get_player, get_match, list_matches).")}]
     messages += [{"role": m.role, "content": m.content} for m in turns]
     save_id = careers.listing()["active"]
     cid = req.conversation_id or chats.new_id()
@@ -946,7 +957,8 @@ async def chat(req: ChatRequest):
         try:
             for rnd in range(MAX_TOOL_ROUNDS + 1):
                 calls, said = [], ""
-                async for kind, val in _events(msgs, coach_tools.TOOLS if rnd < MAX_TOOL_ROUNDS else None):
+                stream = stream_events(llm, msgs, None) if compact else _events(msgs, coach_tools.TOOLS if rnd < MAX_TOOL_ROUNDS else None)
+                async for kind, val in stream:
                     if kind == "delta":
                         said += val
                         yield f"data: {json.dumps({'delta': val})}\n\n"
@@ -960,7 +972,7 @@ async def chat(req: ChatRequest):
                         if val.get("plan"):
                             usage["plan"] = True
                 text += said
-                if not calls:
+                if compact or not calls:
                     break
                 msgs.append({"role": "assistant", "content": said or None,
                              "tool_calls": [{"id": c["id"], "type": "function",
@@ -987,6 +999,8 @@ async def chat(req: ChatRequest):
             yield 'data: {"done": true}\n\n'
         except (LLMError, chatgpt.ChatGPTError) as e:
             yield f"data: {json.dumps({'error': str(e)})}\n\n"
+        except httpx.TimeoutException:
+            yield f"data: {json.dumps({'error': 'The AI provider timed out. Try a smaller model or a shorter question.'})}\n\n"
         except Exception as e:  # network errors etc.
             yield f"data: {json.dumps({'error': f'Could not reach the LLM endpoint: {e}'})}\n\n"
 
@@ -1508,3 +1522,13 @@ def service_worker():
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/touchline/identity")
+def touchline_identity():
+    return {"app": "touchline-lab", "version": app_config.VERSION}
+
+
+@app.get("/touchline")
+def touchline_dashboard():
+    return FileResponse(STATIC / "touchline.html", headers={"Cache-Control": "no-store"})
