@@ -1532,3 +1532,77 @@ def touchline_identity():
 @app.get("/touchline")
 def touchline_dashboard():
     return FileResponse(STATIC / "touchline.html", headers={"Cache-Control": "no-store"})
+
+# ---------------------------------------------------------------- TL-002 squad intelligence
+def _touchline_report(formation: str):
+    from analytics.touchline import FORMATIONS, build_report
+    if formation not in FORMATIONS:
+        raise HTTPException(400, "Unsupported formation")
+    con = db()
+    try:
+        con.execute("BEGIN")  # report and latest snapshot refer to one read transaction
+        cid = club()
+        snap = latest_snapshot(con, cid)
+        data = all_players(con, cid)
+        report = build_report(data["players"], data["game_date"], formation, snap["id"] if snap else None)
+        report["career_id"] = str(careers.listing()["active"])
+        return report
+    finally:
+        con.close()
+
+
+@app.get("/api/touchline/squad")
+def touchline_squad(formation: str = "4231"):
+    return _touchline_report(formation)
+
+
+class TouchlineBrief(BaseModel):
+    formation: str = "4231"
+    snapshot_id: int
+    career_id: str
+    game_date: str
+
+
+@app.post("/api/touchline/brief")
+async def touchline_brief(req: TouchlineBrief):
+    """Send only verified action choices to the local model. Never display arbitrary model text."""
+    import json
+    from fastapi.responses import StreamingResponse
+    from analytics.touchline import advice_catalog
+    from llm.touchline_brief import messages, select_actions
+    from llm.client import is_local_endpoint, stream_events
+
+    report = _touchline_report(req.formation)
+    if not report["players"]:
+        raise HTTPException(400, "Capture the senior squad first")
+    if (report["snapshot_id"], report["career_id"], report["game_date"]) != (req.snapshot_id, req.career_id, req.game_date):
+        raise HTTPException(409, "Squad snapshot changed. Refresh before generating a brief.")
+    catalog = advice_catalog(report)
+    llm = app_config.load_config()["llm"]
+
+    async def events():
+        yield 'data: {"status":"prioritizing"}\n\n'
+        raw, note = "", ""
+        if llm.get("provider") == "chatgpt" or not is_local_endpoint(llm.get("base_url", "")):
+            note = "No local model configured; used verified rules only."
+        else:
+            try:
+                async for kind, value in stream_events(llm, messages(report, catalog), None):
+                    if kind == "delta":
+                        raw += value
+                        if len(raw) > 1500:
+                            raw = ""
+                            note = "Model response exceeded the expected format; used verified rules."
+                            break
+            except Exception:
+                raw = ""
+                note = "Local model unavailable or timed out; used verified rules."
+        actions, source = select_actions(raw, catalog)
+        if source == "rule_based" and not note:
+            note = "Model did not return valid action IDs; used verified rules."
+        result = {"actions": actions, "source": source, "note": note,
+                  "snapshot_id": report["snapshot_id"], "career_id": report["career_id"],
+                  "formation": report["formation"], "game_date": report["game_date"]}
+        yield f"data: {json.dumps({'result': result})}\n\n"
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
