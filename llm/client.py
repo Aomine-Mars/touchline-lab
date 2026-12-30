@@ -4,11 +4,21 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import AsyncIterator
+from urllib.parse import urlsplit
 
 import httpx
 
 SYSTEM_PROMPT = Path(__file__).parent / "prompts" / "system.md"
 TIMEOUT = httpx.Timeout(120, connect=10)
+LOCAL_TIMEOUT = httpx.Timeout(600, connect=10)
+
+
+def is_local_endpoint(base_url: str) -> bool:
+    try:
+        url = urlsplit(base_url or '')
+        return url.scheme in ('http', 'https') and url.hostname in ('localhost', '127.0.0.1', '::1')
+    except ValueError:
+        return False
 
 
 class LLMError(Exception):
@@ -83,7 +93,7 @@ async def stream_events(llm: dict, messages: list[dict], tools: list[dict] | Non
     so local or minimal OpenAI-compatible servers still work."""
     if not llm.get("model"):
         raise LLMError("Set a model in Settings (e.g. gpt-4o-mini)")
-    local = any(h in (llm.get("base_url") or "") for h in ("://localhost", "://127.0.0.1"))
+    local = is_local_endpoint(llm.get("base_url", ""))
     if not llm.get("api_key") and not local:   # don't send squad data to a remote endpoint that will just reject it
         raise LLMError("The AI coach isn't set up yet: add an API key, sign in with ChatGPT, or pick a local model in Settings › AI coach")
     body = {"model": llm["model"], "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
@@ -93,7 +103,7 @@ async def stream_events(llm: dict, messages: list[dict], tools: list[dict] | Non
         body["temperature"] = llm["temperature"]
     if tools:
         body["tools"] = [{"type": "function", "function": t} for t in tools]
-    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+    async with httpx.AsyncClient(timeout=LOCAL_TIMEOUT if local else TIMEOUT) as c:
         for _attempt in range(4):
             async with c.stream("POST", _url(llm["base_url"], "/chat/completions"), headers=_headers(llm.get("api_key", "")),
                                 json=body) as r:
