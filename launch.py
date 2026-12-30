@@ -17,8 +17,8 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-URL = "http://127.0.0.1:8775"
-LOG = ROOT / "data" / "app.log"
+URL = "http://127.0.0.1:8785"
+LOG = ROOT / "data-touchline" / "app.log"
 BROWSERS = [
     r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
     r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
@@ -30,9 +30,9 @@ BROWSERS = [
 
 def server_up() -> bool:
     try:
-        with urllib.request.urlopen(URL + "/api/status", timeout=2) as r:
-            return r.status == 200
-    except OSError:
+        with urllib.request.urlopen(URL + "/api/touchline/identity", timeout=2) as r:
+            return r.status == 200 and __import__("json").load(r).get("app") == "touchline-lab"
+    except (OSError, ValueError, AttributeError):
         return False
 
 
@@ -51,10 +51,10 @@ def open_window() -> None:
         path = os.path.expandvars(b)
         if os.path.exists(path):
             # --app gives a standalone window (own taskbar entry, no tabs or address bar)
-            subprocess.Popen([path, f"--app={URL}", "--window-size=1440,920",
-                              f"--user-data-dir={ROOT / 'data' / 'app-window'}"])
+            subprocess.Popen([path, f"--app={URL}/touchline", "--window-size=1440,920",
+                              f"--user-data-dir={ROOT / 'data-touchline' / 'app-window'}"])
             return
-    webbrowser.open(URL)  # no Edge/Chrome found: fall back to the default browser
+    webbrowser.open(URL + "/touchline")  # no Edge/Chrome found: fall back to the default browser
 
 
 def main() -> None:
@@ -64,7 +64,11 @@ def main() -> None:
             if server_up():
                 break
             time.sleep(0.5)
-    open_window()
+    if server_up():
+        open_window()
+    else:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, f"Touchline Lab could not start. Check {LOG} and port 8785.", "Touchline Lab", 0x10)
 
 
 if __name__ == "__main__":
